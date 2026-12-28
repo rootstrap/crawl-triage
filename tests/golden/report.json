@@ -1,0 +1,475 @@
+{
+  "schema_version": 1,
+  "total_requests": 197,
+  "skipped_non_ip": 0,
+  "bot_requests": 196,
+  "bot_share": 0.9949,
+  "selected_requests": 196,
+  "selected_share": 0.9949,
+  "filters": {
+    "top": 10,
+    "min_requests": 1,
+    "categories": []
+  },
+  "options": {
+    "ipv4_prefix": 24,
+    "ipv6_prefix": 48
+  },
+  "fail_on": null,
+  "categories": [
+    {
+      "category": "ai-training",
+      "requests": 62,
+      "share": 0.3147
+    },
+    {
+      "category": "ai-assistant",
+      "requests": 0,
+      "share": 0.0
+    },
+    {
+      "category": "search",
+      "requests": 2,
+      "share": 0.0102
+    },
+    {
+      "category": "social-preview",
+      "requests": 1,
+      "share": 0.0051
+    },
+    {
+      "category": "seo",
+      "requests": 0,
+      "share": 0.0
+    },
+    {
+      "category": "monitoring",
+      "requests": 0,
+      "share": 0.0
+    },
+    {
+      "category": "unknown-bot",
+      "requests": 60,
+      "share": 0.3046
+    },
+    {
+      "category": "spoofed",
+      "requests": 1,
+      "share": 0.0051
+    },
+    {
+      "category": "swarm",
+      "requests": 70,
+      "share": 0.3553
+    }
+  ],
+  "families": [
+    {
+      "family": "meta-externalagent",
+      "owner": "Meta",
+      "category": "ai-training",
+      "requests": 60,
+      "share": 0.3046,
+      "ips": 4,
+      "subnets": 1,
+      "verification": {
+        "verified-by-range": 4
+      },
+      "spoofed_requests": 0,
+      "hint": "Block by User-Agent in your web server and disallow it in robots.txt."
+    },
+    {
+      "family": "unknown-bot",
+      "owner": null,
+      "category": "unknown-bot",
+      "requests": 60,
+      "share": 0.3046,
+      "ips": 1,
+      "subnets": 1,
+      "verification": {
+        "unverified": 1
+      },
+      "spoofed_requests": 0,
+      "hint": "Generic bot User-Agent; block or rate-limit it by User-Agent."
+    },
+    {
+      "family": "Googlebot",
+      "owner": "Google",
+      "category": "search",
+      "requests": 2,
+      "share": 0.0102,
+      "ips": 2,
+      "subnets": 2,
+      "verification": {
+        "verified-by-range": 1,
+        "spoofed": 1
+      },
+      "spoofed_requests": 1,
+      "hint": "Search engine; keep it to stay findable, or slow it in its webmaster tools. 1 spoofed IP(s) fake this UA: block those IPs (see spoofed)."
+    },
+    {
+      "family": "Bytespider",
+      "owner": "ByteDance",
+      "category": "ai-training",
+      "requests": 1,
+      "share": 0.0051,
+      "ips": 1,
+      "subnets": 1,
+      "verification": {
+        "unverified": 1
+      },
+      "spoofed_requests": 0,
+      "hint": "Block by User-Agent in your web server and disallow it in robots.txt."
+    },
+    {
+      "family": "GPTBot",
+      "owner": "OpenAI",
+      "category": "ai-training",
+      "requests": 1,
+      "share": 0.0051,
+      "ips": 1,
+      "subnets": 1,
+      "verification": {
+        "verified-by-range": 1
+      },
+      "spoofed_requests": 0,
+      "hint": "Block by User-Agent in your web server and disallow it in robots.txt."
+    },
+    {
+      "family": "YandexBot",
+      "owner": "Yandex",
+      "category": "search",
+      "requests": 1,
+      "share": 0.0051,
+      "ips": 1,
+      "subnets": 1,
+      "verification": {
+        "unverified": 1
+      },
+      "spoofed_requests": 0,
+      "hint": "Search engine; keep it to stay findable, or slow it in its webmaster tools."
+    },
+    {
+      "family": "facebookexternalhit",
+      "owner": "Meta",
+      "category": "social-preview",
+      "requests": 1,
+      "share": 0.0051,
+      "ips": 1,
+      "subnets": 1,
+      "verification": {
+        "verified-by-range": 1
+      },
+      "spoofed_requests": 0,
+      "hint": "Link previews; usually harmless, rate-limit it if bursts hurt."
+    }
+  ],
+  "subnets": [
+    {
+      "subnet": "192.0.2.0/24",
+      "label": "unknown-bot",
+      "categories": [
+        "unknown-bot"
+      ],
+      "flags": [],
+      "requests": 60,
+      "share": 0.3046,
+      "ips": 1,
+      "peak_rpm": 30,
+      "share_3xx": 0.0,
+      "share_4xx": 1.0,
+      "families": {
+        "unknown-bot": 60
+      },
+      "top_paths": [
+        [
+          "/wp-login.php",
+          60
+        ]
+      ],
+      "first_seen": "2026-12-25T15:10:00+00:00",
+      "last_seen": "2026-12-25T15:11:58+00:00",
+      "hint": "Mostly unknown-bot: block by User-Agent, or drop this subnet at the firewall."
+    },
+    {
+      "subnet": "57.141.6.0/24",
+      "label": "meta-externalagent",
+      "categories": [
+        "ai-training"
+      ],
+      "flags": [],
+      "requests": 60,
+      "share": 0.3046,
+      "ips": 4,
+      "peak_rpm": 30,
+      "share_3xx": 0.3333,
+      "share_4xx": 0.0,
+      "families": {
+        "meta-externalagent": 60
+      },
+      "top_paths": [
+        [
+          "/repo/commit/0000000abc",
+          1
+        ],
+        [
+          "/repo/commit/0000001abc",
+          1
+        ],
+        [
+          "/repo/commit/0000002abc",
+          1
+        ],
+        [
+          "/repo/commit/0000003abc",
+          1
+        ],
+        [
+          "/repo/commit/0000004abc",
+          1
+        ]
+      ],
+      "first_seen": "2026-12-25T15:00:00+00:00",
+      "last_seen": "2026-12-25T15:01:58+00:00",
+      "hint": "Mostly meta-externalagent: block by User-Agent, or drop this subnet at the firewall."
+    },
+    {
+      "subnet": "198.51.100.0/24",
+      "label": "mixed/unknown",
+      "categories": [
+        "swarm"
+      ],
+      "flags": [
+        "suspected scraper swarm"
+      ],
+      "requests": 40,
+      "share": 0.203,
+      "ips": 6,
+      "peak_rpm": 40,
+      "share_3xx": 0.0,
+      "share_4xx": 0.0,
+      "families": {},
+      "top_paths": [
+        [
+          "/repo/blame/00000000/README.md",
+          1
+        ],
+        [
+          "/repo/blame/00000001/README.md",
+          1
+        ],
+        [
+          "/repo/blame/00000002/README.md",
+          1
+        ],
+        [
+          "/repo/blame/00000003/README.md",
+          1
+        ],
+        [
+          "/repo/blame/00000004/README.md",
+          1
+        ]
+      ],
+      "first_seen": "2026-12-25T15:05:00+00:00",
+      "last_seen": "2026-12-25T15:05:39+00:00",
+      "hint": "Browser-UA scraper swarm: block or rate-limit this subnet."
+    },
+    {
+      "subnet": "203.0.113.0/24",
+      "label": "Googlebot",
+      "categories": [
+        "search",
+        "spoofed"
+      ],
+      "flags": [
+        "spoofed crawler"
+      ],
+      "requests": 2,
+      "share": 0.0102,
+      "ips": 2,
+      "peak_rpm": 2,
+      "share_3xx": 0.0,
+      "share_4xx": 0.0,
+      "families": {
+        "Googlebot": 1
+      },
+      "top_paths": [
+        [
+          "/",
+          2
+        ]
+      ],
+      "first_seen": "2026-12-25T15:15:01+00:00",
+      "last_seen": "2026-12-25T15:15:05+00:00",
+      "hint": "Spoofed crawler UA from here: block the spoofed IPs, or the subnet if it persists."
+    },
+    {
+      "subnet": "110.249.201.0/24",
+      "label": "Bytespider",
+      "categories": [
+        "ai-training"
+      ],
+      "flags": [],
+      "requests": 1,
+      "share": 0.0051,
+      "ips": 1,
+      "peak_rpm": 1,
+      "share_3xx": 0.0,
+      "share_4xx": 0.0,
+      "families": {
+        "Bytespider": 1
+      },
+      "top_paths": [
+        [
+          "/",
+          1
+        ]
+      ],
+      "first_seen": "2026-12-25T15:15:04+00:00",
+      "last_seen": "2026-12-25T15:15:04+00:00",
+      "hint": "Mostly Bytespider: block by User-Agent, or drop this subnet at the firewall."
+    },
+    {
+      "subnet": "132.196.86.0/24",
+      "label": "GPTBot",
+      "categories": [
+        "ai-training"
+      ],
+      "flags": [],
+      "requests": 1,
+      "share": 0.0051,
+      "ips": 1,
+      "peak_rpm": 1,
+      "share_3xx": 0.0,
+      "share_4xx": 0.0,
+      "families": {
+        "GPTBot": 1
+      },
+      "top_paths": [
+        [
+          "/about",
+          1
+        ]
+      ],
+      "first_seen": "2026-12-25T15:15:02+00:00",
+      "last_seen": "2026-12-25T15:15:02+00:00",
+      "hint": "Mostly GPTBot: block by User-Agent, or drop this subnet at the firewall."
+    },
+    {
+      "subnet": "2a03:2880:f800::/48",
+      "label": "facebookexternalhit",
+      "categories": [
+        "social-preview"
+      ],
+      "flags": [],
+      "requests": 1,
+      "share": 0.0051,
+      "ips": 1,
+      "peak_rpm": 1,
+      "share_3xx": 0.0,
+      "share_4xx": 0.0,
+      "families": {
+        "facebookexternalhit": 1
+      },
+      "top_paths": [
+        [
+          "/",
+          1
+        ]
+      ],
+      "first_seen": "2026-12-25T15:00:05+00:00",
+      "last_seen": "2026-12-25T15:00:05+00:00",
+      "hint": "Mostly facebookexternalhit; prefer rate limits over blocking."
+    },
+    {
+      "subnet": "5.255.231.0/24",
+      "label": "YandexBot",
+      "categories": [
+        "search"
+      ],
+      "flags": [],
+      "requests": 1,
+      "share": 0.0051,
+      "ips": 1,
+      "peak_rpm": 1,
+      "share_3xx": 0.0,
+      "share_4xx": 0.0,
+      "families": {
+        "YandexBot": 1
+      },
+      "top_paths": [
+        [
+          "/",
+          1
+        ]
+      ],
+      "first_seen": "2026-12-25T15:15:03+00:00",
+      "last_seen": "2026-12-25T15:15:03+00:00",
+      "hint": "Mostly YandexBot; prefer rate limits over blocking."
+    },
+    {
+      "subnet": "66.249.66.0/24",
+      "label": "Googlebot",
+      "categories": [
+        "search"
+      ],
+      "flags": [],
+      "requests": 1,
+      "share": 0.0051,
+      "ips": 1,
+      "peak_rpm": 1,
+      "share_3xx": 0.0,
+      "share_4xx": 0.0,
+      "families": {
+        "Googlebot": 1
+      },
+      "top_paths": [
+        [
+          "/robots.txt",
+          1
+        ]
+      ],
+      "first_seen": "2026-12-25T15:15:00+00:00",
+      "last_seen": "2026-12-25T15:15:00+00:00",
+      "hint": "Mostly Googlebot; prefer rate limits over blocking."
+    }
+  ],
+  "spoofed": [
+    {
+      "family": "Googlebot",
+      "owner": "Google",
+      "category": "search",
+      "requests": 1,
+      "share": 0.0051,
+      "ips": [
+        "203.0.113.5"
+      ],
+      "hint": "Not really Googlebot: block these IPs; the genuine crawler is unaffected."
+    }
+  ],
+  "swarms": [
+    {
+      "kind": "subnet",
+      "key": "198.51.100.0/24",
+      "pattern": "/repo/blame/*",
+      "requests": 40,
+      "share": 0.203,
+      "ips": 6,
+      "subnets": 1,
+      "peak_rpm": 40,
+      "hint": "Block or rate-limit this subnet; /repo/blame/* is the main target."
+    },
+    {
+      "kind": "pattern",
+      "key": "/repo/tree/*",
+      "pattern": "/repo/tree/*",
+      "requests": 30,
+      "share": 0.1523,
+      "ips": 30,
+      "subnets": 30,
+      "peak_rpm": 30,
+      "hint": "IPs rotate across 30 subnets: rate-limit or challenge /repo/tree/* instead of blocking IPs."
+    }
+  ]
+}

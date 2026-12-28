@@ -8,7 +8,7 @@ import os
 import sys
 from collections.abc import Sequence
 
-from crawltriage import __version__, identify, parse, ranges
+from crawltriage import __version__, identify, parse, ranges, report
 
 DESCRIPTION = (
     "Read your web server access logs, find out which AI, social and SEO crawlers "
@@ -16,17 +16,34 @@ DESCRIPTION = (
     "ready-to-paste block rules. Read-only: crawltriage never changes your firewall "
     "or server configuration."
 )
+EPILOG = (
+    "With no COMMAND, 'report' is assumed: 'crawltriage access.log' is the same as "
+    "'crawltriage report access.log'."
+)
+COMMANDS = ("report", "parse", "identify", "update-ranges")
+TOP_LEVEL_FLAGS = ("-h", "--help", "--version")
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the top-level argument parser."""
-    parser = argparse.ArgumentParser(prog="crawltriage", description=DESCRIPTION)
+    parser = argparse.ArgumentParser(prog="crawltriage", description=DESCRIPTION, epilog=EPILOG)
     parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
     )
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+    report_cmd = commands.add_parser(
+        "report",
+        help="summarize bot traffic with a 'what to do' hint per row (default command)",
+        description="Summarize who is hitting your server: total requests, bot share by "
+        "category, top crawler families and subnets, spoofed user agents and suspected "
+        "scraper swarms, each with a 'what to do' hint. Exit status: 0 ok, 1 --fail-on "
+        "threshold exceeded, 2 usage or input error.",
+    )
+    parse.add_arguments(report_cmd)
+    identify.add_arguments(report_cmd)
+    report.add_arguments(report_cmd)
     parse_cmd = commands.add_parser(
         "parse",
         help="print normalized access log records as JSON lines",
@@ -44,6 +61,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parse.add_arguments(identify_cmd)
     identify.add_arguments(identify_cmd)
+    identify_cmd.add_argument(
+        "--top", type=int, default=0, metavar="N", help="only show the N busiest clusters"
+    )
     update_cmd = commands.add_parser(
         "update-ranges",
         help="refresh published crawler IP ranges from the official URLs",
@@ -73,15 +93,18 @@ def run_parse(args: argparse.Namespace) -> int:
     return 0
 
 
-def run_identify(args: argparse.Namespace) -> int:
-    """Print the identification and clustering report as JSON."""
+def analyze(args: argparse.Namespace) -> identify.Analyzer | None:
+    """Run the identify analysis for ``args``; print errors and return None on failure.
+
+    The parse summary (and DNS counters) go to standard error.
+    """
     stats = parse.ParseStats()
     try:
         options = identify.Options(ipv4_prefix=args.ipv4_prefix, ipv6_prefix=args.ipv6_prefix)
         signatures = identify.load_signatures(args.signatures)
     except (OSError, ValueError) as exc:
         print(f"crawltriage: error: {exc}", file=sys.stderr)
-        return 2
+        return None
     resolver = identify.DnsResolver(timeout=args.dns_timeout) if args.verify_dns else None
     verifier = identify.Verifier(ranges.load_ranges(args.cache_dir), resolver)
     analyzer = identify.Analyzer(signatures, verifier, options)
@@ -89,21 +112,57 @@ def run_identify(args: argparse.Namespace) -> int:
         analyzer.add_all(parse.records_from_args(args, stats))
     except parse.InputError as exc:
         print(f"crawltriage: error: {exc}", file=sys.stderr)
-        return 2
+        return None
     finally:
         if resolver is not None:
             resolver.close()
-    report = analyzer.to_dict()
-    if args.top > 0:
-        report["clusters"] = report["clusters"][: args.top]
-    print(json.dumps(report, indent=2))
     print(f"crawltriage: {stats.summary()}", file=sys.stderr)
     if resolver is not None:
         print(
             f"crawltriage: {resolver.lookups} DNS lookups, {resolver.errors} failed or timed out",
             file=sys.stderr,
         )
+    return analyzer
+
+
+def run_identify(args: argparse.Namespace) -> int:
+    """Print the identification and clustering report as JSON."""
+    analyzer = analyze(args)
+    if analyzer is None:
+        return 2
+    data = analyzer.to_dict()
+    if args.top > 0:
+        data["clusters"] = data["clusters"][: args.top]
+    print(json.dumps(data, indent=2))
     return 0
+
+
+def run_report(args: argparse.Namespace) -> int:
+    """Print the report; exit 1 if the --fail-on threshold is exceeded."""
+    analyzer = analyze(args)
+    if analyzer is None:
+        return 2
+    doc = report.build_report(analyzer, report.filters_from_args(args))
+    sys.stdout.write(report.render(doc, args.output))
+    fail_on = doc["fail_on"]
+    if fail_on is not None and fail_on["exceeded"]:
+        print(
+            f"crawltriage: {doc['selected_share']:.1%} of requests exceed "
+            f"--fail-on {fail_on['threshold']:.1%}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def with_default_command(argv: Sequence[str]) -> list[str]:
+    """Insert ``report`` when no command is given but log arguments are."""
+    args = list(argv)
+    if not args or args[0] in COMMANDS or args[0] in TOP_LEVEL_FLAGS:
+        return args
+    if any(a == "-" or not a.startswith("-") for a in args):
+        return ["report", *args]
+    return args
 
 
 def run_update_ranges(args: argparse.Namespace) -> int:
@@ -122,14 +181,15 @@ def run_update_ranges(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(with_default_command(sys.argv[1:] if argv is None else argv))
+    uses_logs = args.command in ("parse", "identify", "report")
+    if uses_logs and args.regex is not None and args.format != "auto":
+        parser.error("--regex cannot be combined with --format")
+    if args.command == "report":
+        return run_report(args)
     if args.command == "parse":
-        if args.regex is not None and args.format != "auto":
-            parser.error("--regex cannot be combined with --format")
         return run_parse(args)
     if args.command == "identify":
-        if args.regex is not None and args.format != "auto":
-            parser.error("--regex cannot be combined with --format")
         return run_identify(args)
     if args.command == "update-ranges":
         return run_update_ranges(args)

@@ -1,0 +1,32 @@
+section,name,category,requests,share,ips,subnets,flags,detail,hint
+summary,total_requests,,197,1.0,,,,,
+summary,bot_requests,,196,0.9949,,,,,
+summary,selected_requests,,196,0.9949,,,,,
+category,ai-training,ai-training,62,0.3147,,,,,
+category,ai-assistant,ai-assistant,0,0.0,,,,,
+category,search,search,2,0.0102,,,,,
+category,social-preview,social-preview,1,0.0051,,,,,
+category,seo,seo,0,0.0,,,,,
+category,monitoring,monitoring,0,0.0,,,,,
+category,unknown-bot,unknown-bot,60,0.3046,,,,,
+category,spoofed,spoofed,1,0.0051,,,,,
+category,swarm,swarm,70,0.3553,,,,,
+family,meta-externalagent,ai-training,60,0.3046,4,1,,verified 4,Block by User-Agent in your web server and disallow it in robots.txt.
+family,unknown-bot,unknown-bot,60,0.3046,1,1,,unverified 1,Generic bot User-Agent; block or rate-limit it by User-Agent.
+family,Googlebot,search,2,0.0102,2,2,,"verified 1, spoofed 1","Search engine; keep it to stay findable, or slow it in its webmaster tools. 1 spoofed IP(s) fake this UA: block those IPs (see spoofed)."
+family,Bytespider,ai-training,1,0.0051,1,1,,unverified 1,Block by User-Agent in your web server and disallow it in robots.txt.
+family,GPTBot,ai-training,1,0.0051,1,1,,verified 1,Block by User-Agent in your web server and disallow it in robots.txt.
+family,YandexBot,search,1,0.0051,1,1,,unverified 1,"Search engine; keep it to stay findable, or slow it in its webmaster tools."
+family,facebookexternalhit,social-preview,1,0.0051,1,1,,verified 1,"Link previews; usually harmless, rate-limit it if bursts hurt."
+subnet,192.0.2.0/24,unknown-bot,60,0.3046,1,1,,unknown-bot,"Mostly unknown-bot: block by User-Agent, or drop this subnet at the firewall."
+subnet,57.141.6.0/24,ai-training,60,0.3046,4,1,,meta-externalagent,"Mostly meta-externalagent: block by User-Agent, or drop this subnet at the firewall."
+subnet,198.51.100.0/24,swarm,40,0.203,6,1,suspected scraper swarm,mixed/unknown,Browser-UA scraper swarm: block or rate-limit this subnet.
+subnet,203.0.113.0/24,search;spoofed,2,0.0102,2,1,spoofed crawler,Googlebot,"Spoofed crawler UA from here: block the spoofed IPs, or the subnet if it persists."
+subnet,110.249.201.0/24,ai-training,1,0.0051,1,1,,Bytespider,"Mostly Bytespider: block by User-Agent, or drop this subnet at the firewall."
+subnet,132.196.86.0/24,ai-training,1,0.0051,1,1,,GPTBot,"Mostly GPTBot: block by User-Agent, or drop this subnet at the firewall."
+subnet,2a03:2880:f800::/48,social-preview,1,0.0051,1,1,,facebookexternalhit,Mostly facebookexternalhit; prefer rate limits over blocking.
+subnet,5.255.231.0/24,search,1,0.0051,1,1,,YandexBot,Mostly YandexBot; prefer rate limits over blocking.
+subnet,66.249.66.0/24,search,1,0.0051,1,1,,Googlebot,Mostly Googlebot; prefer rate limits over blocking.
+spoofed,Googlebot,search,1,0.0051,1,,spoofed crawler,203.0.113.5,Not really Googlebot: block these IPs; the genuine crawler is unaffected.
+swarm,198.51.100.0/24,swarm,40,0.203,6,1,suspected scraper swarm,/repo/blame/*,Block or rate-limit this subnet; /repo/blame/* is the main target.
+swarm,/repo/tree/*,swarm,30,0.1523,30,30,suspected scraper swarm,/repo/tree/*,IPs rotate across 30 subnets: rate-limit or challenge /repo/tree/* instead of blocking IPs.
