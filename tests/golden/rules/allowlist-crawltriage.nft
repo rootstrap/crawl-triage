@@ -1,0 +1,30 @@
+# crawltriage generated rules: nftables
+# Generated from 197 requests in your access logs.
+# REVIEW BEFORE APPLYING. crawltriage never applies rules itself.
+# Selection: categories=ai-training,spoofed,swarm families=- min-requests=2 min-share=0 allowlist=2 networks, 1 UA patterns
+# Load with: nft -f crawltriage.nft  (its own table; remove with:
+# nft delete table inet crawltriage). Firewall rules cannot match User-Agents.
+# Note: rotating swarm on /repo/tree/*: 30 requests from 30 IPs in 30 subnets; not blocked by IP, use rate limits or the fail2ban burst jail
+
+table inet crawltriage {
+	set blocked_v4 {
+		type ipv4_addr
+		flags interval
+		elements = {
+			57.141.6.0/24,  # mostly meta-externalagent, 60 requests
+			198.51.100.0/30,  # suspected scraper swarm, 40 requests
+			198.51.100.4/31,  # suspected scraper swarm, 40 requests
+			198.51.100.6/32,  # suspected scraper swarm, 40 requests
+			198.51.100.8/29,  # suspected scraper swarm, 40 requests
+			198.51.100.16/28,  # suspected scraper swarm, 40 requests
+			198.51.100.32/27,  # suspected scraper swarm, 40 requests
+			198.51.100.64/26,  # suspected scraper swarm, 40 requests
+			198.51.100.128/25  # suspected scraper swarm, 40 requests
+		}
+	}
+
+	chain input {
+		type filter hook input priority filter - 1; policy accept;
+		ip saddr @blocked_v4 counter drop
+	}
+}

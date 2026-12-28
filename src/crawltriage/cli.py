@@ -8,7 +8,7 @@ import os
 import sys
 from collections.abc import Sequence
 
-from crawltriage import __version__, identify, parse, ranges, report
+from crawltriage import __version__, identify, parse, ranges, report, rules
 
 DESCRIPTION = (
     "Read your web server access logs, find out which AI, social and SEO crawlers "
@@ -20,7 +20,7 @@ EPILOG = (
     "With no COMMAND, 'report' is assumed: 'crawltriage access.log' is the same as "
     "'crawltriage report access.log'."
 )
-COMMANDS = ("report", "parse", "identify", "update-ranges")
+COMMANDS = ("report", "parse", "identify", "rules", "update-ranges")
 TOP_LEVEL_FLAGS = ("-h", "--help", "--version")
 
 
@@ -64,6 +64,17 @@ def build_parser() -> argparse.ArgumentParser:
     identify_cmd.add_argument(
         "--top", type=int, default=0, metavar="N", help="only show the N busiest clusters"
     )
+    rules_cmd = commands.add_parser(
+        "rules",
+        help="generate ready-to-paste block rules (nginx, Caddy, Apache, nftables, ufw, ...)",
+        description="Generate commented block rules for nginx, Caddy, Apache, nftables, ufw, "
+        "fail2ban and robots.txt from the analysis. Verified search engines are never "
+        "blocked unless you select them explicitly. crawltriage never applies the rules: "
+        "review them, then paste them into your configuration yourself.",
+    )
+    parse.add_arguments(rules_cmd)
+    identify.add_arguments(rules_cmd)
+    rules.add_arguments(rules_cmd)
     update_cmd = commands.add_parser(
         "update-ranges",
         help="refresh published crawler IP ranges from the official URLs",
@@ -155,6 +166,35 @@ def run_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_rules(args: argparse.Namespace) -> int:
+    """Print the rules for each target, or write one file per target to --out-dir."""
+    try:
+        selection = rules.selection_from_args(args)
+    except rules.AllowlistError as exc:
+        print(f"crawltriage: error: {exc}", file=sys.stderr)
+        return 2
+    analyzer = analyze(args)
+    if analyzer is None:
+        return 2
+    plan = rules.build_plan(analyzer, selection)
+    targets = args.target or rules.TARGETS
+    texts = {t: rules.render(plan, t) for t in dict.fromkeys(targets)}
+    if args.out_dir is None:
+        sys.stdout.write("\n".join(texts.values()))
+        return 0
+    try:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        for target, text in texts.items():
+            path = args.out_dir / rules.FILENAMES[target]
+            with path.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+            print(f"wrote {path}", file=sys.stderr)
+    except OSError as exc:
+        print(f"crawltriage: error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def with_default_command(argv: Sequence[str]) -> list[str]:
     """Insert ``report`` when no command is given but log arguments are."""
     args = list(argv)
@@ -182,7 +222,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
     parser = build_parser()
     args = parser.parse_args(with_default_command(sys.argv[1:] if argv is None else argv))
-    uses_logs = args.command in ("parse", "identify", "report")
+    uses_logs = args.command in ("parse", "identify", "report", "rules")
     if uses_logs and args.regex is not None and args.format != "auto":
         parser.error("--regex cannot be combined with --format")
     if args.command == "report":
@@ -191,6 +231,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_parse(args)
     if args.command == "identify":
         return run_identify(args)
+    if args.command == "rules":
+        return run_rules(args)
     if args.command == "update-ranges":
         return run_update_ranges(args)
     parser.print_help()
