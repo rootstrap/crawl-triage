@@ -1,0 +1,14 @@
+# crawltriage allowlist: never block anything listed here.
+# One entry per line; '#' starts a comment.
+#
+# IPs and CIDRs are carved out of every blocked network and exempt from the UA rules.
+# Your own home network or VPN, so you never lock yourself out:
+192.0.2.0/24
+2001:db8:1::/48
+#
+# Any other line is a case-insensitive regex. It drops matching crawler families and is
+# added as an exception to the web server and fail2ban User-Agent rules.
+# Keep link previews working when people share your pages:
+facebookexternalhit
+# Your uptime monitor:
+UptimeRobot

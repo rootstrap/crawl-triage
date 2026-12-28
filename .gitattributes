@@ -1,2 +1,5 @@
 tests/golden/* text eol=lf
 tests/golden/** text eol=lf
+examples/** text eol=lf
+examples/*.gz binary
+docs/** text eol=lf
