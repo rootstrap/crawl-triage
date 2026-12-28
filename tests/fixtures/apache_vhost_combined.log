@@ -1,0 +1,2 @@
+git.example.org:443 57.141.6.20 - - [25/Dec/2026:15:13:00 +0000] "GET /explore HTTP/1.1" 200 812 "-" "meta-externalagent/1.1"
+www.example.org:80 2001:db8::7 - - [25/Dec/2026:15:13:01 +0000] "GET /robots.txt HTTP/1.1" 200 67 "-" "GPTBot/1.2 (+https://openai.com/gptbot)"
