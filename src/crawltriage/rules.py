@@ -229,8 +229,7 @@ def build_plan(analyzer: Analyzer, selection: Selection | None = None) -> Plan:
         if not big(genuine) or not patterns:
             continue
         plan.agents.append(AgentRule(clean(fam.name), fam.category, patterns, genuine))
-        if _TOKEN_RE.match(fam.name):
-            plan.robots.append(fam.name)
+        plan.robots += [p for p in patterns if _TOKEN_RE.match(p) and p not in plan.robots]
 
     candidates: list[NetworkRule] = []
     clusters = sorted(analyzer.clusters.values(), key=lambda c: (-c.requests, c.subnet))
@@ -463,73 +462,73 @@ def _f2b(pattern: str) -> str:
 
 
 _F2B_PREFIX = r'^<HOST> \S+ \S+ \[[^\]]*\] "[^"]*" '
-_F2B_UA = _F2B_PREFIX + r'\d{3} \S+ "[^"]*" "[^"]*'
+_F2B_UA = r'\d{3} \S+ "[^"]*" "[^"]*'
+# 3xx except 304 Not Modified (cache revalidation by ordinary browsers), and any 4xx.
+F2B_BURST_STATUS = r"(?:30[0-35-9]|3[1-9]\d|4\d\d)"
 
 
 def _f2b_ignore(patterns: Sequence[str]) -> str:
     if not patterns:
         return "ignoreregex ="
-    return f"ignoreregex = {_F2B_UA}(?:{_f2b('|'.join(patterns))})"
+    prefix = r'^\S+ \S+ \S+ \[[^\]]*\] "[^"]*" '
+    return f"ignoreregex = {prefix}{_F2B_UA}(?:{_f2b('|'.join(patterns))})"
+
+
+def _f2b_jail(name: str, maxretry: int, findtime: int, bantime: int, ignoreip: str) -> list[str]:
+    return [
+        f"[{name}]",
+        "enabled = true",
+        "port = http,https",
+        f"filter = {name}",
+        "logpath = /var/log/nginx/access.log",
+        f"maxretry = {maxretry}",
+        f"findtime = {findtime}",
+        f"bantime = {bantime}",
+        f"ignoreip = {ignoreip}",
+    ]
 
 
 def render_fail2ban(plan: Plan) -> str:
-    lines = _header(
-        plan,
-        "fail2ban",
-        [
-            "Three files below; save each section under the path in its heading.",
-            "The filters assume the nginx/Apache combined log format; set logpath to your log.",
-            f"The burst jail bans IPs with {BURST_MAXRETRY}+ 3xx/4xx responses in "
-            f"{BURST_FINDTIME}s (redirect or error floods);",
-            "search engine User-Agents are ignored by it unless search was selected.",
-        ],
-    )
     sel = plan.selection
+    burst = not plan.empty and (SWARM_CATEGORY in sel.categories or UNKNOWN in sel.categories)
+    usage = [
+        "Save each section below under the path in its heading.",
+        "The filters assume the nginx/Apache combined log format; set logpath to your log.",
+        "Unlike the web server rules, the UA filter is case-sensitive.",
+    ]
+    if burst:
+        usage += [
+            f"The burst jail bans IPs with {BURST_MAXRETRY}+ 3xx (not 304) or 4xx responses "
+            f"in {BURST_FINDTIME}s (redirect or error floods, rotating swarms);",
+            "search engine User-Agents are ignored by it unless search was selected.",
+        ]
+    lines = _header(plan, "fail2ban", usage)
+    if not plan.agents and not burst:
+        return "\n".join(lines) + "\n"
     ignoreip = " ".join(["127.0.0.1/8", "::1", *(str(n) for n in sel.allow_networks)])
+    jails: list[str] = []
     if plan.agents:
-        for r in plan.agents:
-            lines.append(f"# UA filter: {_agent_comment(r)}")
+        lines += [f"# UA filter: {_agent_comment(r)}" for r in plan.agents]
         regex = _f2b("|".join(f"(?:{r.regex})" for r in plan.agents))
         lines += [
             "",
             "# ---- /etc/fail2ban/filter.d/crawltriage-ua.conf ----",
             "[Definition]",
-            f'failregex = {_F2B_UA}(?:{regex})[^"]*"',
+            f'failregex = {_F2B_PREFIX}{_F2B_UA}(?:{regex})[^"]*"',
             _f2b_ignore(sel.allow_agents),
         ]
-    lines += [
-        "",
-        "# ---- /etc/fail2ban/filter.d/crawltriage-burst.conf ----",
-        "[Definition]",
-        f"failregex = {_F2B_PREFIX}[34]\\d\\d \\S+",
-        _f2b_ignore([*sel.allow_agents, *plan.search_patterns]),
-        "",
-        "# ---- /etc/fail2ban/jail.d/crawltriage.local ----",
-    ]
-    if plan.agents:
+        jails += _f2b_jail("crawltriage-ua", 1, 3600, 86400, ignoreip)
+    if burst:
         lines += [
-            "[crawltriage-ua]",
-            "enabled = true",
-            "port = http,https",
-            "filter = crawltriage-ua",
-            "logpath = /var/log/nginx/access.log",
-            "maxretry = 1",
-            "findtime = 3600",
-            "bantime = 86400",
-            f"ignoreip = {ignoreip}",
             "",
+            "# ---- /etc/fail2ban/filter.d/crawltriage-burst.conf ----",
+            "[Definition]",
+            f"failregex = {_F2B_PREFIX}{F2B_BURST_STATUS} \\S+",
+            _f2b_ignore([*sel.allow_agents, *plan.search_patterns]),
         ]
-    lines += [
-        "[crawltriage-burst]",
-        "enabled = true",
-        "port = http,https",
-        "filter = crawltriage-burst",
-        "logpath = /var/log/nginx/access.log",
-        f"maxretry = {BURST_MAXRETRY}",
-        f"findtime = {BURST_FINDTIME}",
-        "bantime = 3600",
-        f"ignoreip = {ignoreip}",
-    ]
+        jails += [""] if jails else []
+        jails += _f2b_jail("crawltriage-burst", BURST_MAXRETRY, BURST_FINDTIME, 3600, ignoreip)
+    lines += ["", "# ---- /etc/fail2ban/jail.d/crawltriage.local ----", *jails]
     return "\n".join(lines) + "\n"
 
 

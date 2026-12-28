@@ -176,9 +176,21 @@ def run_rules(args: argparse.Namespace) -> int:
     analyzer = analyze(args)
     if analyzer is None:
         return 2
+    known = {f.name for f in analyzer.signatures.families}
+    unknown = [name for name in selection.families if name not in known]
+    if unknown:
+        print(
+            f"crawltriage: error: unknown --block-family {', '.join(unknown)} "
+            "(family names are case-sensitive, see the report)",
+            file=sys.stderr,
+        )
+        return 2
     plan = rules.build_plan(analyzer, selection)
-    targets = args.target or rules.TARGETS
-    texts = {t: rules.render(plan, t) for t in dict.fromkeys(targets)}
+    try:
+        texts = {t: rules.render(plan, t) for t in dict.fromkeys(args.target or rules.TARGETS)}
+    except ValueError as exc:
+        print(f"crawltriage: error: {exc}", file=sys.stderr)
+        return 2
     if args.out_dir is None:
         sys.stdout.write("\n".join(texts.values()))
         return 0

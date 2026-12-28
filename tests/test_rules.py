@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -323,3 +324,51 @@ def test_load_allowlist(tmp_path: Path) -> None:
     allow.write_text('bad"quote\n', "utf-8")
     with pytest.raises(rules.AllowlistError, match="quotes"):
         rules.load_allowlist(allow)
+
+
+def test_burst_filter_ignores_304() -> None:
+    plan = build_plan(analyze(LOG))
+    lines = rules.render_fail2ban(plan).splitlines()
+    line = next(x for x in lines if x.startswith("failregex") and rules.F2B_BURST_STATUS in x)
+    regex = re.compile(line.split(" = ", 1)[1].replace("<HOST>", r"(?P<host>\S+)"))
+    log = '192.0.2.1 - - [25/Dec/2026:15:00:00 +0000] "GET / HTTP/1.1" {} 10 "-" "x"'
+    assert regex.match(log.format(301))
+    assert regex.match(log.format(404))
+    assert not regex.match(log.format(304))
+    assert not regex.match(log.format(200))
+
+
+def test_burst_jail_only_with_swarm_or_unknown_selected(analyzer: Analyzer) -> None:
+    assert "[crawltriage-burst]" in rules.render_fail2ban(build_plan(analyzer))
+    plan = build_plan(analyzer, Selection(categories=("ai-training",)))
+    text = rules.render_fail2ban(plan)
+    assert "[crawltriage-ua]" in text
+    assert "[crawltriage-burst]" not in text
+    empty = rules.render_fail2ban(build_plan(analyzer, Selection(categories=("monitoring",))))
+    assert "[crawltriage" not in empty
+
+
+def test_robots_uses_product_tokens(tmp_path: Path) -> None:
+    rows = [
+        ("192.0.2.1", "Mozilla/5.0 (compatible; SiteAuditBot/0.97)", 200),
+        ("192.0.2.2", "Mozilla/5.0 (compatible; YandexBot/3.0)", 200),
+        ("192.0.2.3", "Mozilla/5.0 (compatible; Claude-SearchBot/1.0)", 200),
+    ]
+    sel = Selection(categories=("seo", "ai-assistant", "search"))
+    plan = build_plan(analyze(write_log(tmp_path, rows)), sel)
+    # Every literal product token of the family; YandexBot has none.
+    assert plan.robots == [
+        "Claude-User",
+        "Claude-SearchBot",
+        "SemrushBot",
+        "SiteAuditBot",
+        "SplitSignalBot",
+    ]
+
+
+def test_unknown_block_family_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    code, _, err = run(capsys, tmp_path, LOG, "--block-family", "gptbot")
+    assert code == 2
+    assert "unknown --block-family gptbot" in err
