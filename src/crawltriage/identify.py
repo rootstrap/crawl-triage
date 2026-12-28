@@ -459,6 +459,7 @@ class FamilyTotals:
     bytes: int = 0
     subnets: set[str] = field(default_factory=set)
     verification: dict[str, str] = field(default_factory=dict)  # ip -> status
+    status_requests: Counter[str] = field(default_factory=Counter)  # status -> requests
 
     def to_dict(self, total: int) -> dict[str, Any]:
         counts = Counter(self.verification.values())
@@ -545,6 +546,7 @@ class Analyzer:
             totals.bytes += record.bytes
             totals.subnets.add(subnet)
             totals.verification[record.client_ip] = status
+            totals.status_requests[status] += 1
         elif family is None and is_browser_ua(record.user_agent):
             pattern = path_pattern(record.path)
             ptotals = self.patterns.get(pattern)
@@ -585,7 +587,7 @@ class Analyzer:
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    """Options for ``crawltriage identify`` (on top of the shared parse options)."""
+    """Analysis options shared by ``identify`` and ``report`` (on top of the parse options)."""
     parser.add_argument(
         "--verify-dns",
         action="store_true",
@@ -603,9 +605,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--ipv6-prefix", type=int, default=48, metavar="N", help="IPv6 cluster size (default: 48)"
-    )
-    parser.add_argument(
-        "--top", type=int, default=0, metavar="N", help="only show the N busiest clusters"
     )
     parser.add_argument(
         "--signatures",

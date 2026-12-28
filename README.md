@@ -6,6 +6,29 @@ Read your web server access logs, find out which AI, social and SEO crawlers (an
 
 Work in progress, built in the open with Rootshift. Inspired by [this !selfhosted thread](https://lemmy.world/post/56184658).
 
+## Report
+
+```sh
+crawltriage /var/log/nginx/access.log* --since 24h          # same as: crawltriage report ...
+crawltriage report access.log -o markdown --top 5 > bots.md
+crawltriage report access.log --category ai-training --fail-on 30%   # exit 1 if exceeded
+```
+
+`crawltriage report` is the default command. It prints:
+
+- total requests and the share from bots, by category (spoofed and swarm traffic are counted separately)
+- the top crawler families and offending subnets
+- spoofed user agents and suspected scraper swarms
+
+Every row has a short "what to do" hint. The command takes the same input and analysis options as `identify`, plus:
+
+- `--output table|json|csv|markdown` (`-o`)
+- `--top N` rows per section (default 10, `0` = all)
+- `--min-requests N`
+- `--category CAT`, repeatable: one of the signature categories, `spoofed` or `swarm`
+
+Totals and category shares always cover all requests; the filters only pick rows. For cron or CI, `--fail-on SHARE` (`0.5` or `50%`) exits with status 1 when bots exceed that share of requests (or the `--category` selection does, if you pass one). Status 2 means a usage or input error. The JSON output has a stable, versioned schema: see [docs/report-schema.md](docs/report-schema.md).
+
 ## Parsing logs
 
 ```sh
