@@ -1,0 +1,8 @@
+57.141.6.10 - - [25/Dec/2026:15:12:00 +0000] "GET /repo/commit/abc123 HTTP/1.1" 200 5120 "-" "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)"
+57.141.6.11 - - [25/Dec/2026:15:12:01 +0000] "GET /repo/blame/main/README.md HTTP/1.1" 444 0 "-" "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)"
+2a03:2880:f800:1::1 - - [25/Dec/2026:16:12:02 +0100] "HEAD / HTTP/2.0" 301 - "https://example.org/a?q=\"x\"" "facebookexternalhit/1.1"
+10.0.0.2 - alice [25/Dec/2026:15:12:03 +0000] "POST /login HTTP/1.1" 302 12 "https://git.example.org/" "Mozilla/5.0 (X11; Linux x86_64)" "203.0.113.9, 198.51.100.7"
+192.0.2.1 - - [25/Dec/2026:15:12:04 +0000] "\x16\x03\x01\x00\xa5\x01" 400 157 "-" "-"
+this line is not an access log entry
+192.0.2.2 - - [32/Dec/2026:15:12:05 +0000] "GET / HTTP/1.1" 200 1 "-" "-"
+
