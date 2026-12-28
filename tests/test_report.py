@@ -43,26 +43,27 @@ def run(capsys: pytest.CaptureFixture[str], tmp_path: Path, *args: str) -> tuple
 # --------------------------------------------------------------------------- golden outputs
 
 
+def check_golden(name: str, out: str) -> None:
+    golden = GOLDEN / name
+    if os.environ.get("CRAWLTRIAGE_UPDATE_GOLDEN"):
+        golden.parent.mkdir(exist_ok=True)
+        golden.write_bytes(out.encode("utf-8"))  # LF on every OS
+    assert out == golden.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("output", report.OUTPUTS)
 def test_golden_output(capsys: pytest.CaptureFixture[str], tmp_path: Path, output: str) -> None:
     code, out, err = run(capsys, tmp_path, LOG, "--output", output)
     assert code == 0
     assert "197 parsed" in err
-    golden = GOLDEN / f"report.{SUFFIX[output]}"
-    if os.environ.get("CRAWLTRIAGE_UPDATE_GOLDEN"):
-        golden.parent.mkdir(exist_ok=True)
-        golden.write_text(out, encoding="utf-8", newline="\n")
-    assert out == golden.read_text(encoding="utf-8")
+    check_golden(f"report.{SUFFIX[output]}", out)
 
 
 def test_golden_filtered_markdown(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     args = ["--category", "ai-training", "--category", "spoofed", "--top", "2", "--fail-on", "30%"]
     code, out, _ = run(capsys, tmp_path, "report", LOG, "-o", "markdown", *args)
     assert code == 1
-    golden = GOLDEN / "report-filtered.md"
-    if os.environ.get("CRAWLTRIAGE_UPDATE_GOLDEN"):
-        golden.write_text(out, encoding="utf-8", newline="\n")
-    assert out == golden.read_text(encoding="utf-8")
+    check_golden("report-filtered.md", out)
 
 
 def test_output_is_ascii(analyzer: Analyzer) -> None:
