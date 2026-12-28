@@ -1,0 +1,12 @@
+# crawltriage generated rules: robots.txt
+# Generated from 197 requests in your access logs.
+# REVIEW BEFORE APPLYING. crawltriage never applies rules itself.
+# Selection: categories=ai-training,unknown-bot,swarm families=- min-requests=1 min-share=0 min-subnet-requests=10 allowlist=0 networks, 0 UA patterns
+# Add to /robots.txt. Only well-behaved crawlers obey it; it does not stop
+# spoofers or swarms, so keep the server/firewall rules too.
+# Note: rotating swarm on /repo/tree/*: 30 requests from 30 IPs in 30 subnets; not blocked by IP, use rate limits or the fail2ban burst jail
+
+User-agent: meta-externalagent
+User-agent: Bytespider
+User-agent: GPTBot
+Disallow: /

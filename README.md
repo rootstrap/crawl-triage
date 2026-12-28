@@ -29,6 +29,43 @@ Every row has a short "what to do" hint. The command takes the same input and an
 
 Totals and category shares always cover all requests; the filters only pick rows. For cron or CI, `--fail-on SHARE` (`0.5` or `50%`) exits with status 1 when bots exceed that share of requests (or the `--category` selection does, if you pass one). Status 2 means a usage or input error. The JSON output has a stable, versioned schema: see [docs/report-schema.md](docs/report-schema.md).
 
+## Block rules
+
+```sh
+crawltriage rules /var/log/nginx/access.log* --since 24h --out-dir ./rules
+crawltriage rules access.log --target nginx --target nftables --min-requests 50
+crawltriage rules access.log --block-categories ai-training,spoofed --allowlist allow.txt
+```
+
+`crawltriage rules` turns the analysis into ready-to-paste, commented rules. Each target starts with a header that says the rules were generated and need review. crawltriage never applies them. The targets are:
+
+- **nginx**: a `map` on `$http_user_agent` plus `geo` blocks for the CIDRs, returning 444
+- **Caddy**: a snippet with `header_regexp` and `remote_ip` matchers that `abort`
+- **Apache**: `mod_rewrite` conditions for User-Agents, `Require not ip` for CIDRs (with `AuthMerging And`, so your existing `Require` rules such as Basic Auth still apply)
+- **nftables**: its own `inet crawltriage` table with interval sets
+- **ufw**: `ufw prepend deny` commands
+- **fail2ban**: a UA filter, a 3xx/4xx burst filter and their jails, in one file with a heading per file to save
+- **robots.txt**: a `Disallow: /` block for well-behaved crawlers
+
+By default the rules go to stdout. `--out-dir DIR` writes one file per target instead, and `--target` (repeatable) picks targets.
+
+What gets blocked:
+
+- `--block-categories` takes a comma-separated list. It defaults to `ai-training,unknown-bot,swarm`; `spoofed`, `search` and the other report categories also work.
+- `--block-family NAME` adds individual families.
+- `--min-requests N` and `--min-share SHARE` skip small families and subnets.
+- `--min-subnet-requests N` (default 10) is the least traffic a whole subnet must send before it gets a CIDR rule, so a handful of hits never firewalls a /24.
+- Named families are blocked by User-Agent and listed in robots.txt.
+- Subnets mostly used by a selected named family are blocked by CIDR, as are subnets the report flags as heavy unknown-bot subnets or scraper swarms. A subnet that is merely "mostly unknown-bot" (one uptime checker, say) is not blocked. Spoofed crawler IPs get single addresses. Adjacent CIDRs are collapsed.
+- Generic unknown-bot UA patterns are never turned into UA rules, because they would also match real search engines.
+- Rotating swarms that spread over many subnets are listed as notes; the fail2ban burst jail covers them instead.
+- Verified search engines are never blocked unless you ask for `search` or the family explicitly.
+
+`--allowlist FILE` lists things that are never blocked, one per line, with `#` for comments:
+
+- An IP or CIDR is carved out of every blocked network and exempt from the UA rules.
+- Any other line is a case-insensitive regex. It drops crawler families whose name it matches, and is added as an exception to the web server and fail2ban UA rules.
+
 ## Parsing logs
 
 ```sh
