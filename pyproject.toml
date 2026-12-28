@@ -34,7 +34,7 @@ Homepage = "https://github.com/rootstrap/crawl-triage"
 where = ["src"]
 
 [tool.setuptools.package-data]
-crawltriage = ["py.typed"]
+crawltriage = ["py.typed", "data/*.json"]
 
 [tool.ruff]
 line-length = 100
