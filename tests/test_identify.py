@@ -228,6 +228,15 @@ def test_signature_range_sources_exist() -> None:
         ("Mozilla/5.0 (compatible; ImagesiftBot; +imagesift.com)", "ImagesiftBot"),
         ("Mozilla/5.0 (compatible; Diffbot/0.1; +https://www.diffbot.com)", "Diffbot"),
         ("Timpibot/0.8 (+http://www.timpi.io)", "Timpibot"),
+        (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/116.0.1938.76 Safari/537.36 Edg/116.0.1938.76 BingPreview/1.0b",
+            "Bing-other",
+        ),
+        (
+            "Mozilla/5.0 (compatible; FeedFetcher-Google; +http://www.google.com/feedfetcher.html)",
+            "Googlebot",
+        ),
         ("python-requests/2.32.3", "unknown-bot"),
         ("curl/8.5.0", "unknown-bot"),
         ("Mozilla/5.0 (compatible; SomeNewCrawler/1.0)", "unknown-bot"),
@@ -322,6 +331,8 @@ def test_dns_can_verify_a_ranged_family_outside_the_snapshot(ranges_data: Any) -
             SPOOFED,
         ),
         ({"5.255.231.7": OSError("network unreachable")}, {}, UNVERIFIED),
+        ({"5.255.231.7": socket.herror(2, "Host name lookup failure")}, {}, UNVERIFIED),
+        ({"5.255.231.7": socket.herror(4, "No address associated with name")}, {}, SPOOFED),
         ({"5.255.231.7": socket.gaierror(socket.EAI_AGAIN, "try again")}, {}, UNVERIFIED),
         (  # forward lookup failed: inconclusive
             {"5.255.231.7": ["x.yandex.net"]},
@@ -353,6 +364,13 @@ def test_dns_timeout_is_unverified_and_counted(ranges_data: Any) -> None:
         assert (resolver.lookups, resolver.errors) == (1, 1)
     finally:
         resolver.close()
+
+
+def test_google_cloud_vm_ptr_does_not_verify_googlebot(ranges_data: Any) -> None:
+    host = "9.113.0.203.bc.googleusercontent.com"
+    with StubDns({"203.0.113.9": [host]}, {host: ["203.0.113.9"]}).resolver() as resolver:
+        verifier = Verifier(ranges_data, resolver)
+        assert verifier.verify(SIGS.get("Googlebot"), ip("203.0.113.9")) == SPOOFED
 
 
 def test_dns_timeout_still_spoofed_when_outside_published_ranges(ranges_data: Any) -> None:
@@ -415,7 +433,7 @@ def test_path_pattern(path: str | None, expected: str) -> None:
 
 @pytest.fixture(scope="module")
 def report(ranges_data: Any) -> dict[str, Any]:
-    analyzer = Analyzer(SIGS, Verifier(ranges_data))
+    analyzer = Analyzer(SIGS, Verifier(ranges_data), Options(heavy_min_requests=50))
     analyzer.add_all(iter_records([str(FIXTURES / "identify.log")]))
     data: dict[str, Any] = analyzer.to_dict()
     return data
@@ -427,11 +445,11 @@ def cluster(report: dict[str, Any], subnet: str) -> dict[str, Any]:
 
 
 def test_report_totals_and_ordering(report: dict[str, Any]) -> None:
-    assert report["total_requests"] == 167
+    assert report["total_requests"] == 197
     subnets = [c["subnet"] for c in report["clusters"]]
     assert subnets[:3] == ["192.0.2.0/24", "57.141.6.0/24", "198.51.100.0/24"]
     assert "2a03:2880:f800::/48" in subnets
-    assert sum(c["requests"] for c in report["clusters"]) == 167
+    assert sum(c["requests"] for c in report["clusters"]) == 197
 
 
 def test_meta_cluster_stats(report: dict[str, Any]) -> None:
@@ -439,7 +457,7 @@ def test_meta_cluster_stats(report: dict[str, Any]) -> None:
     assert meta["label"] == "meta-externalagent"
     assert meta["flags"] == []
     assert (meta["requests"], meta["ips"], meta["bytes"]) == (60, 4, 60 * 4096)
-    assert meta["share"] == round(60 / 167, 4)
+    assert meta["share"] == round(60 / 197, 4)
     assert meta["status_mix"] == {"2xx": 40, "3xx": 20}
     assert (meta["share_3xx"], meta["share_4xx"]) == (round(20 / 60, 4), 0.0)
     assert meta["peak_rpm"] == 30  # one request every 2 seconds
@@ -455,6 +473,27 @@ def test_browser_swarm_is_flagged(report: dict[str, Any]) -> None:
     assert (swarm["ips"], swarm["peak_rpm"], swarm["browser_requests"]) == (6, 40, 40)
     assert swarm["top_browser_pattern"] == "/repo/blame/*"
     assert swarm["label"] == "mixed/unknown"
+
+
+def test_ip_rotating_swarm_across_subnets_is_flagged(report: dict[str, Any]) -> None:
+    assert [s["pattern"] for s in report["swarms"]] == ["/repo/tree/*"]
+    swarm = report["swarms"][0]
+    assert swarm["flags"] == [FLAG_SWARM]
+    assert (swarm["requests"], swarm["ips"], swarm["subnets"], swarm["peak_rpm"]) == (
+        30,
+        30,
+        30,
+        30,
+    )
+    assert len(swarm["top_subnets"]) == 10
+    # Each /24 alone holds one request, so no single cluster is flagged.
+    assert cluster(report, "100.64.7.0/24")["flags"] == []
+
+
+def test_heavy_unknown_subnet_needs_enough_requests(ranges_data: Any) -> None:
+    analyzer = Analyzer(SIGS, Verifier(ranges_data))  # default heavy_min_requests=100
+    data = analyzer.add_all(iter_records([str(FIXTURES / "identify.log")])).to_dict()
+    assert cluster(data, "192.0.2.0/24")["flags"] == []
 
 
 def test_heavy_unknown_subnet_is_flagged(report: dict[str, Any]) -> None:
@@ -478,11 +517,23 @@ def test_spoofed_and_human_traffic(report: dict[str, Any]) -> None:
 
 
 def test_thresholds_are_configurable(ranges_data: Any) -> None:
-    options = Options(swarm_min_ips=10, heavy_min_requests=1000)
+    options = Options(swarm_min_ips=10, swarm_global_min_ips=31, heavy_min_requests=1000)
     analyzer = Analyzer(SIGS, Verifier(ranges_data), options)
     data = analyzer.add_all(iter_records([str(FIXTURES / "identify.log")])).to_dict()
     assert cluster(data, "198.51.100.0/24")["flags"] == []
     assert cluster(data, "192.0.2.0/24")["flags"] == []
+    assert data["swarms"] == []
+
+
+def test_cluster_paths_are_capped(ranges_data: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(identify, "_MAX_PATHS", 3)
+    analyzer = Analyzer(SIGS, Verifier(ranges_data))
+    ts = datetime(2026, 12, 25, tzinfo=UTC)
+    for n in range(6):
+        rec = Record(ts, "192.0.2.1", "GET", f"/p{n}", 200, 1, None, CHROME, None, "combined")
+        analyzer.add(rec)
+    paths = analyzer.clusters["192.0.2.0/24"].paths
+    assert paths == {"/p0": 1, "/p1": 1, "/p2": 1, "(other)": 3}
 
 
 def test_non_ip_clients_are_skipped(ranges_data: Any) -> None:
@@ -501,7 +552,7 @@ def test_cli_identify(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> Non
     out, err = capsys.readouterr()
     data = json.loads(out)
     assert [c["subnet"] for c in data["clusters"]] == ["192.0.2.0/24", "57.141.6.0/24"]
-    assert "167 parsed" in err
+    assert "197 parsed" in err
     assert "DNS" not in err
 
 

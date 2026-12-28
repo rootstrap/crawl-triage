@@ -4,7 +4,8 @@
 * :class:`Verifier` decides, per (family, IP), whether the claim is ``verified-by-range``,
   ``verified-by-dns``, ``unverified`` or ``spoofed``.
 * :class:`Analyzer` aggregates records by IPv4 /24 and IPv6 /48 (configurable) in a
-  single streaming pass and flags heavy unknown subnets and browser-UA scraper swarms.
+  single streaming pass and flags heavy unknown subnets and browser-UA scraper swarms,
+  both inside one subnet and spread across many (IP-rotating swarms).
 
 Nothing here sends traffic anywhere; the only optional network use is DNS lookups in
 :class:`DnsResolver`, which is off unless the caller creates one (``--verify-dns``).
@@ -51,6 +52,10 @@ FLAG_SPOOFED = "spoofed crawler"
 _BROWSER_RE = re.compile(r"^Mozilla/5\.0 \(.*\b(?:Chrome|Firefox|Safari|Edg|OPR)/")
 _ID_SEGMENT_RE = re.compile(r"^(?:\d+|[0-9a-fA-F]{7,}|[0-9a-fA-F-]{32,36})$")
 _MAX_UA_CACHE = 10_000
+_MAX_PATHS = 5_000  # distinct paths tracked per cluster; the rest count as "(other)"
+# h_errno values meaning "no such PTR record" (HOST_NOT_FOUND, NO_DATA, and their Windows
+# WSA equivalents); anything else (TRY_AGAIN, NO_RECOVERY, ...) is a lookup failure.
+_HERR_NOT_FOUND = frozenset({1, 4, 11001, 11004})
 
 
 # --------------------------------------------------------------------------- signatures
@@ -203,8 +208,11 @@ class DnsResolver:
         future = self._pool.submit(lambda: tuple(func(arg)))
         try:
             return future.result(timeout=self.timeout)
-        except socket.herror:
-            return ()
+        except socket.herror as exc:
+            if exc.errno in _HERR_NOT_FOUND:
+                return ()
+            self.errors += 1
+            return None
         except socket.gaierror as exc:
             if exc.errno in (socket.EAI_NONAME, getattr(socket, "EAI_NODATA", None)):
                 return ()
@@ -301,11 +309,12 @@ class Options:
     ipv6_prefix: int = 48
     top_paths: int = 5
     heavy_share: float = 0.10  # cluster share of all requests
-    heavy_min_requests: int = 50
+    heavy_min_requests: int = 100
     swarm_min_ips: int = 5  # distinct browser-UA IPs in the subnet
     swarm_min_rpm: int = 30  # requests in the busiest minute
     swarm_browser_share: float = 0.8
     swarm_path_share: float = 0.5  # share of browser requests on the top path pattern
+    swarm_global_min_ips: int = 20  # distinct IPs on one path pattern across all subnets
 
     def __post_init__(self) -> None:
         if not 0 <= self.ipv4_prefix <= 32 or not 0 <= self.ipv6_prefix <= 128:
@@ -366,7 +375,8 @@ class Cluster:
         self.ips.add(record.client_ip)
         self.statuses[f"{record.status // 100}xx"] += 1
         self.minutes[int(ts.timestamp() // 60)] += 1
-        self.paths[(record.path or "-").split("?", 1)[0]] += 1
+        path = (record.path or "-").split("?", 1)[0]
+        self.paths[path if path in self.paths or len(self.paths) < _MAX_PATHS else "(other)"] += 1
         if family is not None:
             self.families[family.name] += 1
             if status is not None:
@@ -466,6 +476,38 @@ class FamilyTotals:
         }
 
 
+@dataclass
+class PatternTotals:
+    """Browser-UA requests (no crawler family) on one path pattern, across all subnets."""
+
+    pattern: str
+    requests: int = 0
+    ips: set[str] = field(default_factory=set)
+    subnets: Counter[str] = field(default_factory=Counter)
+    minutes: Counter[int] = field(default_factory=Counter)
+
+    @property
+    def peak_rpm(self) -> int:
+        return max(self.minutes.values(), default=0)
+
+    def is_swarm(self, options: Options) -> bool:
+        return (
+            len(self.ips) >= options.swarm_global_min_ips and self.peak_rpm >= options.swarm_min_rpm
+        )
+
+    def to_dict(self, total: int) -> dict[str, Any]:
+        return {
+            "pattern": self.pattern,
+            "flags": [FLAG_SWARM],
+            "requests": self.requests,
+            "share": round(self.requests / total, 4) if total else 0.0,
+            "ips": len(self.ips),
+            "subnets": len(self.subnets),
+            "peak_rpm": self.peak_rpm,
+            "top_subnets": [[s, n] for s, n in self.subnets.most_common(10)],
+        }
+
+
 class Analyzer:
     """Single-pass aggregation of records into families and subnet clusters."""
 
@@ -479,6 +521,7 @@ class Analyzer:
         self.skipped = 0  # records whose client is not an IP address
         self.clusters: dict[str, Cluster] = {}
         self.families: dict[str, FamilyTotals] = {}
+        self.patterns: dict[str, PatternTotals] = {}
 
     def add(self, record: Record) -> None:
         try:
@@ -502,6 +545,15 @@ class Analyzer:
             totals.bytes += record.bytes
             totals.subnets.add(subnet)
             totals.verification[record.client_ip] = status
+        elif family is None and is_browser_ua(record.user_agent):
+            pattern = path_pattern(record.path)
+            ptotals = self.patterns.get(pattern)
+            if ptotals is None:
+                ptotals = self.patterns[pattern] = PatternTotals(pattern)
+            ptotals.requests += 1
+            ptotals.ips.add(record.client_ip)
+            ptotals.subnets[subnet] += 1
+            ptotals.minutes[int(record.timestamp.timestamp() // 60)] += 1
 
     def add_all(self, records: Iterable[Record]) -> Analyzer:
         for record in records:
@@ -512,6 +564,10 @@ class Analyzer:
         """The full report as JSON-ready data, busiest families and subnets first."""
         families = sorted(self.families.values(), key=lambda f: (-f.requests, f.family.name))
         clusters = sorted(self.clusters.values(), key=lambda c: (-c.requests, c.subnet))
+        swarms = sorted(
+            (p for p in self.patterns.values() if p.is_swarm(self.options)),
+            key=lambda p: (-p.requests, p.pattern),
+        )
         return {
             "total_requests": self.total,
             "skipped_non_ip": self.skipped,
@@ -521,6 +577,7 @@ class Analyzer:
             },
             "families": [f.to_dict(self.total) for f in families],
             "clusters": [c.to_dict(self.total, self.options) for c in clusters],
+            "swarms": [p.to_dict(self.total) for p in swarms],
         }
 
 

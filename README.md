@@ -40,7 +40,7 @@ crawltriage update-ranges   # optional: refresh published crawler IP ranges
 - top paths, first/last seen
 - families present and their verification counts
 
-Clusters are flagged as `heavy unknown subnet`, `spoofed crawler` or `suspected scraper swarm`. A swarm is many browser-UA IPs in one subnet hitting the same path pattern at a high rate. Swarms that spread over unrelated networks need a wider prefix to show up.
+Clusters are flagged as `heavy unknown subnet`, `spoofed crawler` or `suspected scraper swarm`. A swarm is many browser-UA IPs in one subnet hitting the same path pattern at a high rate. Browser-UA swarms that rotate IPs across many networks are also reported in a top-level `swarms` list (many IPs on one path pattern at a high rate, across all subnets).
 
 **Updating ranges.** `crawltriage update-ranges [SOURCE...]` downloads the official range JSON files into your user cache dir (`--cache-dir` or `$CRAWLTRIAGE_CACHE_DIR` to override); `identify` then prefers them over the bundled snapshot. Meta does not publish a JSON list, so its prefixes ship as data only.
 
