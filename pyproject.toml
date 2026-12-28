@@ -4,20 +4,33 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "crawltriage"
-version = "0.0.1"
+version = "0.1.0"
 description = "Triage AI/social/SEO crawler traffic from web server access logs and generate ready-to-paste block rules."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.9"
 authors = [{ name = "Rootstrap" }]
-keywords = ["crawler", "bot", "access-log", "nginx", "firewall", "selfhosted"]
+keywords = ["crawler", "bot", "ai-crawler", "scraper", "access-log", "nginx", "caddy", "nftables", "fail2ban", "firewall", "selfhosted"]
 classifiers = [
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Natural Language :: English",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
     "Topic :: Internet :: Log Analysis",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Firewalls",
     "Topic :: System :: Systems Administration",
+    "Typing :: Typed",
 ]
 dependencies = []
 
@@ -29,6 +42,10 @@ crawltriage = "crawltriage.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/rootstrap/crawl-triage"
+Repository = "https://github.com/rootstrap/crawl-triage"
+Issues = "https://github.com/rootstrap/crawl-triage/issues"
+Changelog = "https://github.com/rootstrap/crawl-triage/blob/main/CHANGELOG.md"
+Security = "https://github.com/rootstrap/crawl-triage/blob/main/SECURITY.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]
