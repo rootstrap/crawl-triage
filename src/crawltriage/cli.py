@@ -8,7 +8,7 @@ import os
 import sys
 from collections.abc import Sequence
 
-from crawltriage import __version__, parse
+from crawltriage import __version__, identify, parse, ranges
 
 DESCRIPTION = (
     "Read your web server access logs, find out which AI, social and SEO crawlers "
@@ -34,6 +34,23 @@ def build_parser() -> argparse.ArgumentParser:
         "A summary (including unparseable lines) goes to standard error.",
     )
     parse.add_arguments(parse_cmd)
+    identify_cmd = commands.add_parser(
+        "identify",
+        help="identify crawler families, verify their IPs and cluster traffic by subnet",
+        description="Identify crawler families from the User-Agent, verify each (family, IP) "
+        "against published IP ranges (and optionally DNS), cluster requests by subnet and "
+        "flag heavy unknown subnets, spoofed crawlers and browser-UA scraper swarms. "
+        "Prints a JSON report.",
+    )
+    parse.add_arguments(identify_cmd)
+    identify.add_arguments(identify_cmd)
+    update_cmd = commands.add_parser(
+        "update-ranges",
+        help="refresh published crawler IP ranges from the official URLs",
+        description="Download the crawler IP range JSON files their owners publish into "
+        "the user cache dir, where identify picks them up instead of the bundled snapshot.",
+    )
+    ranges.add_arguments(update_cmd)
     return parser
 
 
@@ -56,6 +73,52 @@ def run_parse(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_identify(args: argparse.Namespace) -> int:
+    """Print the identification and clustering report as JSON."""
+    stats = parse.ParseStats()
+    try:
+        options = identify.Options(ipv4_prefix=args.ipv4_prefix, ipv6_prefix=args.ipv6_prefix)
+        signatures = identify.load_signatures(args.signatures)
+    except (OSError, ValueError) as exc:
+        print(f"crawltriage: error: {exc}", file=sys.stderr)
+        return 2
+    resolver = identify.DnsResolver(timeout=args.dns_timeout) if args.verify_dns else None
+    verifier = identify.Verifier(ranges.load_ranges(args.cache_dir), resolver)
+    analyzer = identify.Analyzer(signatures, verifier, options)
+    try:
+        analyzer.add_all(parse.records_from_args(args, stats))
+    except parse.InputError as exc:
+        print(f"crawltriage: error: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        if resolver is not None:
+            resolver.close()
+    report = analyzer.to_dict()
+    if args.top > 0:
+        report["clusters"] = report["clusters"][: args.top]
+    print(json.dumps(report, indent=2))
+    print(f"crawltriage: {stats.summary()}", file=sys.stderr)
+    if resolver is not None:
+        print(
+            f"crawltriage: {resolver.lookups} DNS lookups, {resolver.errors} failed or timed out",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def run_update_ranges(args: argparse.Namespace) -> int:
+    """Refresh downloadable range sources into the cache dir."""
+    cache_dir = args.cache_dir or ranges.default_cache_dir()
+    try:
+        updated, failed = ranges.update_ranges(cache_dir, only=args.sources)
+    except (OSError, ranges.RangeDataError) as exc:
+        print(f"crawltriage: error: {exc}", file=sys.stderr)
+        return 2
+    if updated:
+        print(f"wrote {cache_dir / ranges.CACHE_FILE}")
+    return 1 if failed else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
     parser = build_parser()
@@ -64,5 +127,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.regex is not None and args.format != "auto":
             parser.error("--regex cannot be combined with --format")
         return run_parse(args)
+    if args.command == "identify":
+        if args.regex is not None and args.format != "auto":
+            parser.error("--regex cannot be combined with --format")
+        return run_identify(args)
+    if args.command == "update-ranges":
+        return run_update_ranges(args)
     parser.print_help()
     return 0
