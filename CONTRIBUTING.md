@@ -48,6 +48,6 @@ Crawler families live in `src/crawltriage/data/signatures.json` (User-Agent patt
 
 ## Releasing (maintainers)
 
-1. Bump `version` in `pyproject.toml` and `__version__` in `src/crawltriage/__init__.py`, and move the "Unreleased" changelog entries under the new version.
+1. Bump `version` in `pyproject.toml` and `__version__` in `src/crawltriage/__init__.py` (a test checks they match), reinstall with `pip install -e .`, and move the "Unreleased" changelog entries under the new version.
 2. Merge to `main`, then tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
 3. The release workflow runs the tests, checks that the tag matches the package version, builds the sdist and wheel and attaches them to a GitHub release.

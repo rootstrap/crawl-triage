@@ -13,14 +13,14 @@ from crawltriage.cli import main
 
 
 def test_version_matches_package_metadata() -> None:
-    assert crawltriage.__version__ == version("crawltriage") == "0.1.0"
+    assert crawltriage.__version__ == version("crawltriage")
 
 
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
-    assert capsys.readouterr().out.strip() == "crawltriage 0.1.0"
+    assert capsys.readouterr().out.strip() == f"crawltriage {crawltriage.__version__}"
 
 
 def test_help_flag(capsys: pytest.CaptureFixture[str]) -> None:
@@ -51,4 +51,4 @@ def test_python_dash_m_entry_point() -> None:
         text=True,
         check=True,
     )
-    assert result.stdout.strip() == "crawltriage 0.1.0"
+    assert result.stdout.strip() == f"crawltriage {crawltriage.__version__}"

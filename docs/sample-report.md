@@ -6,7 +6,7 @@ This is what `crawltriage report -o markdown` prints for the example logs in [`e
 - a generic `python-requests` scraper
 - a browser-UA scraper swarm on `/repo/blame/*` from one /24
 - a fake Googlebot from an address Google does not own
-- a little real traffic: genuine Googlebot, GPTBot, Bytespider, link previews and humans
+- a little everyday traffic: the real Googlebot, a few low-volume crawlers (GPTBot, Bytespider), link previews and humans
 
 It covers today's nginx log, yesterday's rotated `.gz` and a Caddy JSON log. Every IP address is either from a reserved range (documentation or benchmarking) or from the crawlers' own networks. The test suite regenerates this report and fails if it drifts.
 
