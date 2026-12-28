@@ -192,6 +192,20 @@ def test_custom_regex() -> None:
 
 
 @pytest.mark.parametrize(
+    ("request_line", "expected"),
+    [
+        ("GET /a HTTP/1.1", ("GET", "/a")),
+        ("GET /a b HTTP/1.1", ("GET", "/a b")),
+        ("GET /", ("GET", "/")),
+        ("-", (None, None)),
+        ("\\x16\\x03\\x01", (None, None)),
+    ],
+)
+def test_split_request(request_line: str, expected: tuple[str | None, str | None]) -> None:
+    assert parse._split_request(request_line) == expected
+
+
+@pytest.mark.parametrize(
     ("pattern", "message"),
     [("(?P<client_ip>", "invalid regex"), (r"(?P<client_ip>\S+)", "timestamp, status")],
 )
@@ -323,6 +337,7 @@ def test_cli_parse_missing_file(capsys: pytest.CaptureFixture[str], tmp_path: Pa
         ["--since", "yesterday"],
         ["--format", "iis"],
         ["--regex", r"(?P<client_ip>\S+)"],
+        ["--regex", r"(?P<client_ip>\S+) (?P<timestamp>\S+) (?P<status>\d+)", "--format", "caddy"],
     ],
 )
 def test_cli_parse_rejects_bad_options(args: list[str], capsys: pytest.CaptureFixture[str]) -> None:

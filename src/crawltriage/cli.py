@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 
@@ -45,6 +46,10 @@ def run_parse(args: argparse.Namespace) -> int:
     except parse.InputError as exc:
         print(f"crawltriage: error: {exc}", file=sys.stderr)
         return 2
+    except BrokenPipeError:  # e.g. piped into `head`
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())  # avoid a second error when Python flushes
+        return 0
     print(f"crawltriage: {stats.summary()}", file=sys.stderr)
     for example in stats.examples:
         print(f"  unparseable: {example}", file=sys.stderr)
@@ -56,6 +61,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "parse":
+        if args.regex is not None and args.format != "auto":
+            parser.error("--regex cannot be combined with --format")
         return run_parse(args)
     parser.print_help()
     return 0

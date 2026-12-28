@@ -254,9 +254,12 @@ def _to_int(value: Any) -> int | None:
 
 
 def _split_request(request: str | None) -> tuple[str | None, str | None]:
+    """Split "METHOD path PROTO"; paths with unescaped spaces are kept whole."""
     parts = (request or "").split()
-    if len(parts) in (2, 3) and parts[0].isalpha() and parts[0].isupper():
-        return parts[0], parts[1]
+    if len(parts) >= 3 and parts[-1].startswith("HTTP/"):
+        parts = parts[:-1]
+    if len(parts) >= 2 and parts[0].isalpha() and parts[0].isupper():
+        return parts[0], " ".join(parts[1:])
     return None, None
 
 
@@ -327,9 +330,9 @@ def _header(headers: Any, name: str) -> str | None:
     return None
 
 
-def parse_caddy(line: str, real_ip_field: str | None = None) -> Record | None:
+def parse_caddy(line: str | dict[str, Any], real_ip_field: str | None = None) -> Record | None:
     """Parse one Caddy JSON access log line (``ts`` as epoch float or ISO string)."""
-    data = _load_json(line)
+    data = line if isinstance(line, dict) else _load_json(line)
     request = data.get("request") if data else None
     if not data or not isinstance(request, dict):
         return None
@@ -365,13 +368,13 @@ def _traefik_header(data: dict[str, Any], name: str) -> str | None:
     return None
 
 
-def parse_traefik(line: str, real_ip_field: str | None = None) -> Record | None:
+def parse_traefik(line: str | dict[str, Any], real_ip_field: str | None = None) -> Record | None:
     """Parse one Traefik JSON access log line.
 
     Traefik drops request headers by default, so user agent and referrer are only
     present when ``accessLog.fields.headers`` keeps them (``request_User-Agent``).
     """
-    data = _load_json(line)
+    data = line if isinstance(line, dict) else _load_json(line)
     if not data or ("RequestMethod" not in data and "DownstreamStatus" not in data):
         return None
     ts = None
@@ -489,8 +492,8 @@ def make_line_parser(
             if data is None:
                 return None
             if isinstance(data.get("request"), dict):
-                return parse_caddy(line, real_ip_field)
-            return parse_traefik(line, real_ip_field)
+                return parse_caddy(data, real_ip_field)
+            return parse_traefik(data, real_ip_field)
         return parse_clf(line, real_ip_field is not None)
 
     return auto
@@ -631,7 +634,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         type=_regex_arg,
         metavar="PATTERN",
         help="custom regex with named groups client_ip, timestamp, status and optionally "
-        "method, path or request, bytes, referrer, user_agent, host, forwarded_for",
+        "method, path or request, bytes, referrer, user_agent, host, forwarded_for "
+        "(cannot be combined with --format)",
     )
     parser.add_argument(
         "--real-ip-field",
