@@ -1,7 +1,7 @@
 # crawltriage generated rules: Caddy
 # Generated from 197 requests in your access logs.
 # REVIEW BEFORE APPLYING. crawltriage never applies rules itself.
-# Selection: categories=ai-training,unknown-bot,swarm families=- min-requests=1 min-share=0 allowlist=0 networks, 0 UA patterns
+# Selection: categories=ai-training,unknown-bot,swarm families=- min-requests=1 min-share=0 min-subnet-requests=10 allowlist=0 networks, 0 UA patterns
 # Paste the snippet at the top level of your Caddyfile, then add
 # 'import crawltriage_block' inside each site block. 'abort' closes the connection.
 # Behind a proxy, configure trusted_proxies and use client_ip instead of remote_ip.
@@ -16,12 +16,9 @@
 	}
 	abort @crawltriage_ua
 	# 57.141.6.0/24: mostly meta-externalagent, 60 requests
-	# 110.249.201.0/24: mostly Bytespider, 1 requests
-	# 132.196.86.0/24: mostly GPTBot, 1 requests
-	# 192.0.2.0/24: mostly unknown-bot, 60 requests
 	# 198.51.100.0/24: suspected scraper swarm, 40 requests
 	@crawltriage_ip {
-		remote_ip 57.141.6.0/24 110.249.201.0/24 132.196.86.0/24 192.0.2.0/24 198.51.100.0/24
+		remote_ip 57.141.6.0/24 198.51.100.0/24
 	}
 	abort @crawltriage_ip
 }

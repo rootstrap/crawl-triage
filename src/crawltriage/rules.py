@@ -4,8 +4,9 @@
 
 * User-Agent rules for named crawler families in the selected categories (never for the
   generic ``unknown-bot`` patterns, which would also match real search engines).
-* Firewall CIDRs for subnets dominated by a selected family or by unknown bots, for
-  subnets flagged as scraper swarms, and single addresses for spoofed crawler IPs.
+* Firewall CIDRs for subnets dominated by a selected named family, for subnets flagged
+  as heavy unknown-bot subnets or scraper swarms (each with at least
+  ``min_subnet_requests`` requests), and single addresses for spoofed crawler IPs.
 * robots.txt entries for the selected, well-behaved named families.
 
 Verified search engine IPs are never blocked unless ``search`` (or the family) is asked
@@ -47,6 +48,7 @@ FILENAMES = {
 DEFAULT_CATEGORIES = ("ai-training", "unknown-bot", SWARM_CATEGORY)
 UNKNOWN = "unknown-bot"
 SEARCH = "search"
+DEFAULT_MIN_SUBNET_REQUESTS = 10  # a whole subnet is never firewalled over a handful of hits
 BURST_MAXRETRY = 30  # 3xx/4xx responses per IP ...
 BURST_FINDTIME = 60  # ... within this many seconds
 _VERIFIED = (VERIFIED_RANGE, VERIFIED_DNS)
@@ -70,6 +72,7 @@ class Selection:
     families: tuple[str, ...] = ()
     min_requests: int = 1
     min_share: float = 0.0
+    min_subnet_requests: int = DEFAULT_MIN_SUBNET_REQUESTS
     allow_networks: tuple[Network, ...] = ()
     allow_agents: tuple[str, ...] = ()
 
@@ -234,13 +237,21 @@ def build_plan(analyzer: Analyzer, selection: Selection | None = None) -> Plan:
     candidates: list[NetworkRule] = []
     clusters = sorted(analyzer.clusters.values(), key=lambda c: (-c.requests, c.subnet))
     for cluster in clusters:
-        if not big(cluster.requests) or any(sel.allows_agent(f) for f in cluster.families):
+        if not big(cluster.requests) or cluster.requests < sel.min_subnet_requests:
+            continue
+        if any(sel.allows_agent(f) for f in cluster.families):
             continue
         flags = cluster.flags(total, analyzer.options)
         top = cluster.families.most_common(1)
         label = top[0][0] if top and top[0][1] * 2 >= cluster.requests else None
+        label_category = category_of.get(label, UNKNOWN) if label is not None else UNKNOWN
         reasons = []
-        if label is not None and sel.chosen(label, category_of.get(label, UNKNOWN)):
+        # Unknown bots only cost a subnet when it is flagged heavy (or a swarm, below):
+        # "mostly unknown-bot" alone may be one uptime checker or feed reader.
+        if label is not None and (
+            label in sel.families
+            or (label_category != UNKNOWN and label_category in sel.categories)
+        ):
             reasons.append(f"mostly {label}")
         if FLAG_HEAVY_UNKNOWN in flags and UNKNOWN in sel.categories:
             reasons.append(FLAG_HEAVY_UNKNOWN)
@@ -286,7 +297,8 @@ def _header(plan: Plan, target: str, usage: Sequence[str]) -> list[str]:
         "REVIEW BEFORE APPLYING. crawltriage never applies rules itself.",
         f"Selection: categories={','.join(sel.categories) or '-'} "
         f"families={','.join(sel.families) or '-'} min-requests={sel.min_requests} "
-        f"min-share={sel.min_share:g} allowlist={len(sel.allow_networks)} networks, "
+        f"min-share={sel.min_share:g} min-subnet-requests={sel.min_subnet_requests} "
+        f"allowlist={len(sel.allow_networks)} networks, "
         f"{len(sel.allow_agents)} UA patterns",
         *usage,
     ]
@@ -396,7 +408,17 @@ def render_apache(plan: Plan) -> str:
             lines.append(f'    RewriteCond "%{{HTTP_USER_AGENT}}" "{rule.regex}" [NC{more}]')
         lines += ["    RewriteRule ^ - [F,L]", "</IfModule>"]
     if plan.networks:
-        lines += ["", '<Location "/">', "    <RequireAll>", "        Require all granted"]
+        # AuthMerging And: without it this section would *replace* the inherited
+        # authorization (Basic Auth, "Require all denied" for .ht* files, ...).
+        lines += [
+            "",
+            "# AuthMerging And keeps your existing Require rules (auth, .ht* denial, ...);",
+            "# without it this block would replace them.",
+            '<Location "/">',
+            "    AuthMerging And",
+            "    <RequireAll>",
+            "        Require all granted",
+        ]
         for r in plan.networks:
             lines += [f"        # {r.comment}", f"        Require not ip {r.network}"]
         lines += ["    </RequireAll>", "</Location>"]
@@ -649,6 +671,11 @@ def validate(target: str, text: str) -> list[str]:
             opened = sum(line.startswith(f"<{tag}") for _, line in code)
             if opened != sum(line == f"</{tag}>" for _, line in code):
                 problems.append(f"unbalanced <{tag}>")
+        lines = [line for _, line in code]
+        if any(line.startswith("<Location") for line in lines) and "AuthMerging And" not in lines:
+            problems.append(
+                "<Location> without 'AuthMerging And' would replace existing Require rules"
+            )
     elif target == "ufw":
         for n, line in code:
             if line.startswith("ufw "):
@@ -763,6 +790,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "e.g. 0.05 or 5%% (default: 0)",
     )
     parser.add_argument(
+        "--min-subnet-requests",
+        type=_non_negative,
+        default=DEFAULT_MIN_SUBNET_REQUESTS,
+        metavar="N",
+        help="only block a whole subnet (CIDR) with at least N requests from it "
+        f"(default: {DEFAULT_MIN_SUBNET_REQUESTS}); spoofed single IPs use --min-requests",
+    )
+    parser.add_argument(
         "--allowlist",
         type=Path,
         metavar="FILE",
@@ -796,6 +831,7 @@ def selection_from_args(args: argparse.Namespace) -> Selection:
         families=tuple(args.block_family),
         min_requests=args.min_requests,
         min_share=args.min_share,
+        min_subnet_requests=args.min_subnet_requests,
         allow_networks=networks,
         allow_agents=agents,
     )

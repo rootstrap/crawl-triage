@@ -1,7 +1,7 @@
 # crawltriage generated rules: nftables
 # Generated from 197 requests in your access logs.
 # REVIEW BEFORE APPLYING. crawltriage never applies rules itself.
-# Selection: categories=ai-training,spoofed,swarm families=- min-requests=2 min-share=0 allowlist=2 networks, 1 UA patterns
+# Selection: categories=ai-training,spoofed,swarm families=- min-requests=2 min-share=0 min-subnet-requests=10 allowlist=2 networks, 1 UA patterns
 # Load with: nft -f crawltriage.nft  (its own table; remove with:
 # nft delete table inet crawltriage). Firewall rules cannot match User-Agents.
 # Note: rotating swarm on /repo/tree/*: 30 requests from 30 IPs in 30 subnets; not blocked by IP, use rate limits or the fail2ban burst jail

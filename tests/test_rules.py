@@ -16,7 +16,7 @@ import pytest
 
 from crawltriage import identify, rules
 from crawltriage.cli import main
-from crawltriage.identify import Analyzer, Verifier
+from crawltriage.identify import Analyzer, Options, Verifier
 from crawltriage.parse import iter_records
 from crawltriage.ranges import load_ranges
 from crawltriage.rules import NetworkRule, Selection, build_plan, collapse, exclude, validate
@@ -28,9 +28,14 @@ BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/1
 GOOGLEBOT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
 
 
-def analyze(path: str) -> Analyzer:
+def analyze(path: str, options: Options = identify.DEFAULT_OPTIONS) -> Analyzer:
     ranges = load_ranges(Path("/nonexistent-crawltriage-cache"))
-    return Analyzer(identify.load_signatures(), Verifier(ranges)).add_all(iter_records([path]))
+    analyzer = Analyzer(identify.load_signatures(), Verifier(ranges), options)
+    return analyzer.add_all(iter_records([path]))
+
+
+# The fixture's 60-request unknown-bot subnet is below the default heavy threshold (100).
+HEAVY_AT_50 = Options(heavy_min_requests=50)
 
 
 @pytest.fixture(scope="module")
@@ -109,16 +114,44 @@ def test_default_selection(analyzer: Analyzer) -> None:
     assert [a.family for a in plan.agents] == ["meta-externalagent", "Bytespider", "GPTBot"]
     assert plan.robots == ["meta-externalagent", "Bytespider", "GPTBot"]
     assert "57.141.6.0/24" in nets(plan)  # the Meta subnet from the thread
-    assert "192.0.2.0/24" in nets(plan)  # unknown bot
+    # 60 python-requests hits: mostly unknown-bot but not a heavy subnet, so no CIDR.
+    assert "192.0.2.0/24" not in nets(plan)
+    # Named families with a single request do not cost their whole /24 either.
+    assert "110.249.201.0/24" not in nets(plan)
+    assert "132.196.86.0/24" not in nets(plan)
     assert "198.51.100.0/24" in nets(plan)  # browser-UA swarm subnet
     assert not any(n.startswith("66.249.") or n.startswith("203.0.113.") for n in nets(plan))
     assert any("/repo/tree/*" in note for note in plan.notes)  # rotating swarm: no CIDRs
 
 
 def test_unknown_bot_patterns_never_become_ua_rules(analyzer: Analyzer) -> None:
-    plan = build_plan(analyzer, Selection(categories=("unknown-bot",)))
+    plan = build_plan(analyze(LOG, HEAVY_AT_50), Selection(categories=("unknown-bot",)))
     assert plan.agents == []
     assert nets(plan) == ["192.0.2.0/24"]
+    assert plan.networks[0].comment.startswith("heavy unknown subnet")
+
+
+def test_one_generic_bot_request_blocks_no_subnet(tmp_path: Path) -> None:
+    log = write_log(tmp_path, [("203.0.113.5", "FooBot/1.0 (+https://foo.example)", 200)])
+    assert build_plan(analyze(log)).networks == []
+    # Even with the subnet floor lowered, "mostly unknown-bot" alone is not enough.
+    assert build_plan(analyze(log), Selection(min_subnet_requests=0)).networks == []
+
+
+def test_unknown_bot_subnet_needs_heavy_flag(tmp_path: Path) -> None:
+    log = write_log(tmp_path, [("192.0.2.9", "python-requests/2.31", 200)] * 20)
+    assert build_plan(analyze(log, Options(heavy_min_requests=21))).networks == []
+    assert nets(build_plan(analyze(log, Options(heavy_min_requests=20)))) == ["192.0.2.0/24"]
+
+
+def test_min_subnet_requests_floor(analyzer: Analyzer) -> None:
+    sel = Selection(min_subnet_requests=1)
+    assert {"110.249.201.0/24", "132.196.86.0/24"} <= set(nets(build_plan(analyzer, sel)))
+    sel = Selection(min_subnet_requests=61)
+    assert nets(build_plan(analyzer, sel)) == []
+    # Spoofed single addresses are governed by --min-requests, not the subnet floor.
+    sel = Selection(categories=("spoofed",), min_subnet_requests=1000)
+    assert nets(build_plan(analyzer, sel)) == ["203.0.113.5/32"]
 
 
 def test_spoofed_ips_blocked_by_address_only(analyzer: Analyzer) -> None:
@@ -134,7 +167,7 @@ def test_verified_search_engines_never_blocked_by_default(analyzer: Analyzer) ->
 
 
 def test_search_blocked_when_explicitly_asked(analyzer: Analyzer) -> None:
-    plan = build_plan(analyzer, Selection(categories=("search",)))
+    plan = build_plan(analyzer, Selection(categories=("search",), min_subnet_requests=1))
     assert {a.family for a in plan.agents} == {"Googlebot", "YandexBot"}
     assert "66.249.66.0/24" in nets(plan)
     by_family = build_plan(analyzer, Selection(categories=(), families=("YandexBot",)))
@@ -143,7 +176,8 @@ def test_search_blocked_when_explicitly_asked(analyzer: Analyzer) -> None:
 
 def test_unverified_googlebot_is_not_protected(tmp_path: Path) -> None:
     rows = [("192.0.2.9", "python-requests/2.31", 200)] * 10 + [("192.0.2.200", GOOGLEBOT, 200)]
-    plan = build_plan(analyze(write_log(tmp_path, rows)), Selection(categories=("unknown-bot",)))
+    analyzer = analyze(write_log(tmp_path, rows), Options(heavy_min_requests=10))
+    plan = build_plan(analyzer, Selection(categories=("unknown-bot",)))
     # Googlebot from 192.0.2.200 is not verified (outside Google's ranges), so it is
     # not protected; a verified one is protected in the test below.
     assert nets(plan) == ["192.0.2.0/24"]
@@ -151,7 +185,8 @@ def test_unverified_googlebot_is_not_protected(tmp_path: Path) -> None:
 
 def test_verified_search_subnet_is_protected(tmp_path: Path) -> None:
     rows = [("66.249.66.1", GOOGLEBOT, 200)] + [("66.249.66.9", "curl/8.0", 200)] * 10
-    plan = build_plan(analyze(write_log(tmp_path, rows)), Selection(categories=("unknown-bot",)))
+    analyzer = analyze(write_log(tmp_path, rows), Options(heavy_min_requests=10))
+    plan = build_plan(analyzer, Selection(categories=("unknown-bot",)))
     blocked = [r.network for r in plan.networks]
     assert blocked  # the unknown bot's subnet is blocked ...
     google = ipaddress.ip_address("66.249.66.1")
@@ -161,13 +196,14 @@ def test_verified_search_subnet_is_protected(tmp_path: Path) -> None:
 def test_min_requests_and_min_share(analyzer: Analyzer) -> None:
     plan = build_plan(analyzer, Selection(min_requests=50))
     assert [a.family for a in plan.agents] == ["meta-externalagent"]
-    assert nets(plan) == ["57.141.6.0/24", "192.0.2.0/24"]
+    assert nets(plan) == ["57.141.6.0/24"]
     plan = build_plan(analyzer, Selection(min_share=0.25))
-    assert nets(plan) == ["57.141.6.0/24", "192.0.2.0/24"]
+    assert nets(plan) == ["57.141.6.0/24"]
 
 
 def test_block_family_adds_to_categories(analyzer: Analyzer) -> None:
-    plan = build_plan(analyzer, Selection(categories=(), families=("GPTBot",)))
+    sel = Selection(categories=(), families=("GPTBot",), min_subnet_requests=1)
+    plan = build_plan(analyzer, sel)
     assert [a.family for a in plan.agents] == ["GPTBot"]
     assert nets(plan) == ["132.196.86.0/24"]
 
@@ -372,3 +408,20 @@ def test_unknown_block_family_is_a_usage_error(
     code, _, err = run(capsys, tmp_path, LOG, "--block-family", "gptbot")
     assert code == 2
     assert "unknown --block-family gptbot" in err
+
+
+def test_apache_ip_block_keeps_existing_authorization(analyzer: Analyzer) -> None:
+    text = rules.render(build_plan(analyzer), "apache")
+    location = text[text.index('<Location "/">') :]
+    # Without AuthMerging And, the <Location> would replace inherited Require rules
+    # (Basic Auth, the stock "Require all denied" for .ht* files, ...).
+    assert location.splitlines()[1].strip() == "AuthMerging And"
+    broken = text.replace("    AuthMerging And\n", "")
+    assert any("AuthMerging" in p for p in validate("apache", broken))
+
+
+def test_min_subnet_requests_option(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    code, out, _ = run(capsys, tmp_path, LOG, "--target", "nftables", "--min-subnet-requests", "1")
+    assert code == 0
+    assert "110.249.201.0/24" in out
+    assert "min-subnet-requests=1 " in out

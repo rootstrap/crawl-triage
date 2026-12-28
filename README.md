@@ -41,7 +41,7 @@ crawltriage rules access.log --block-categories ai-training,spoofed --allowlist 
 
 - **nginx**: a `map` on `$http_user_agent` plus `geo` blocks for the CIDRs, returning 444
 - **Caddy**: a snippet with `header_regexp` and `remote_ip` matchers that `abort`
-- **Apache**: `mod_rewrite` conditions for User-Agents, `Require not ip` for CIDRs
+- **Apache**: `mod_rewrite` conditions for User-Agents, `Require not ip` for CIDRs (with `AuthMerging And`, so your existing `Require` rules such as Basic Auth still apply)
 - **nftables**: its own `inet crawltriage` table with interval sets
 - **ufw**: `ufw prepend deny` commands
 - **fail2ban**: a UA filter, a 3xx/4xx burst filter and their jails, in one file with a heading per file to save
@@ -54,8 +54,9 @@ What gets blocked:
 - `--block-categories` takes a comma-separated list. It defaults to `ai-training,unknown-bot,swarm`; `spoofed`, `search` and the other report categories also work.
 - `--block-family NAME` adds individual families.
 - `--min-requests N` and `--min-share SHARE` skip small families and subnets.
+- `--min-subnet-requests N` (default 10) is the least traffic a whole subnet must send before it gets a CIDR rule, so a handful of hits never firewalls a /24.
 - Named families are blocked by User-Agent and listed in robots.txt.
-- Subnets mostly used by a selected family or by unknown bots are blocked by CIDR, as are subnets flagged as scraper swarms. Spoofed crawler IPs get single addresses. Adjacent CIDRs are collapsed.
+- Subnets mostly used by a selected named family are blocked by CIDR, as are subnets the report flags as heavy unknown-bot subnets or scraper swarms. A subnet that is merely "mostly unknown-bot" (one uptime checker, say) is not blocked. Spoofed crawler IPs get single addresses. Adjacent CIDRs are collapsed.
 - Generic unknown-bot UA patterns are never turned into UA rules, because they would also match real search engines.
 - Rotating swarms that spread over many subnets are listed as notes; the fail2ban burst jail covers them instead.
 - Verified search engines are never blocked unless you ask for `search` or the family explicitly.
