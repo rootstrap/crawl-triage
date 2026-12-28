@@ -14,12 +14,16 @@ permissions:
 
 jobs:
   lint-test:
-    name: ruff, mypy, pytest (ubuntu, py${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: ruff, mypy, pytest (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.13"]
+        include:
+          # ubuntu-latest (26.04) has no prebuilt Python 3.9 in actions/setup-python.
+          - { os: ubuntu-24.04, python-version: "3.9" }
+          - { os: ubuntu-latest, python-version: "3.11" }
+          - { os: ubuntu-latest, python-version: "3.13" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
